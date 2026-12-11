@@ -84,7 +84,7 @@ module.exports = async function handler(req, res) {
       return res.status(500).json({ error: "Falta configurar la API Key en Vercel." });
     }
 
-    const modo = body?.modo || "ads";
+    const modo = body?.modo === "landing" ? "landing" : "ads";
     const texto = (body?.texto || "").trim();
     const textoManual = (body?.textoManual || "").trim();
     const bloquesEntrada = Array.isArray(body?.bloques) ? body.bloques : [];
@@ -306,7 +306,7 @@ function normalizarResultado(raw, paginasEscaneadas, modo) {
 // CLIENTES DE IA (GEMINI + GROQ)
 // =============================================================================
 async function obtenerModelosGeminiActivos(apiKey) {
-  const base = ["gemini-3.5-flash", "gemini-3.1-flash-lite"];
+  const base = ["gemini-3.5-flash", "gemini-3.5-flash-lite", "gemini-3.1-flash-lite"];
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 3500);
 
@@ -360,7 +360,7 @@ async function invocarGemini(apiKey, modelo, prompt, timeoutMs) {
           generationConfig: {
             response_mime_type: "application/json",
             temperature: 0.2,
-            maxOutputTokens: 3200
+            maxOutputTokens: 3600
           }
         }),
         signal: controller.signal
@@ -398,7 +398,7 @@ async function invocarGroq(groqKey, prompt, timeoutMs) {
       body: JSON.stringify({
         model: 'llama-3.3-70b-versatile',
         temperature: 0.2,
-        max_tokens: 3000,
+        max_tokens: 3400,
         response_format: { type: 'json_object' },
         messages: [
           { role: 'system', content: 'Devuelve exclusivamente un objeto JSON válido respetando exactamente la estructura solicitada, en español.' },
@@ -651,7 +651,7 @@ function extraerTextoVisible(html) {
 }
 
 // =============================================================================
-// PROMPTS CLÍNICOS Y CONCISOS (RÁPIDOS Y SIN RELLENO)
+// PROMPTS COGNITIVO-COMERCIALES v2.0 (EVIDENCIA -> PRINCIPIO -> HIPÓTESIS)
 // =============================================================================
 function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false) {
   if (modo === "landing") {
@@ -669,9 +669,9 @@ function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion
     return `Eres un Auditor Cognitivo Senior en CRO y psicología del consumidor.
 Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas: ${listaPaginas})` : ''} usando el Modelo LIFT + Zajonc, Ekman y Teoría de la Mente.
 
-REGLAS:
-- Sé clínico, concreto y conciso (máx. 2 frases por campo, cero relleno).
-- Cita texto real extraído de cada página.
+REGLAS EPISTEMOLÓGICAS:
+- Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
+- Separá siempre EVIDENCIA OBSERVABLE (cita textual real entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
 - En "auditoria_por_seccion" devolvé exactamente ${paginasEscaneadas.length} ítems (uno por página recibida), sin repetir hallazgos entre páginas.
 
 Devolvé EXCLUSIVAMENTE un JSON válido con esta estructura:
@@ -690,9 +690,9 @@ Devolvé EXCLUSIVAMENTE un JSON válido con esta estructura:
   },
   "curva_emocional": { "inicio": 2, "desarrollo": 0, "cierre": 1 },
   "diagnostico_general": [
-    "Fricción LIFT principal (con cita real): ...",
-    "Punto fuerte estructural: ...",
-    "Oportunidad prioritaria (qué cambiar primero): ..."
+    "Evidencia observable (cita real) -> Fricción LIFT: ...",
+    "Evidencia observable (cita real) -> Punto fuerte estructural: ...",
+    "Hipótesis prioritaria (qué cambiar primero y por qué): ..."
   ],
   "diagnostico_cognitivo": [
     "Zajonc / Ekman: ...",
@@ -705,9 +705,9 @@ Devolvé EXCLUSIVAMENTE un JSON válido con esta estructura:
     "opcion_b_cuando_usar": "Frase corta."
   },
   "hipotesis_medicion_ga4": [
-    "Métrica/evento 1 medible en GA4.",
-    "Métrica/evento 2 medible en GA4.",
-    "Evento custom 3 para validar la fricción."
+    "Evento/métrica 1 en GA4 + criterio de refutación (qué resultado invalida la hipótesis).",
+    "Evento/métrica 2 en GA4 + criterio de refutación.",
+    "Evento custom 3 para medir la fricción + criterio de refutación."
   ]
 }
 
@@ -717,40 +717,21 @@ ${contenido}
 """`;
   }
 
-  if (modo === "soporte") {
-    return `Eres un Auditor Cognitivo experto en CX y psicología del consumidor. Sé clínico y conciso (máx. 2 frases por campo).
-Devolvé EXCLUSIVAMENTE un JSON válido:
-{
-  "puntaje": 75,
-  "resumen_ejecutivo": "2 frases sobre el impacto emocional y operativo.",
-  "cartesiano": { "labels": ["Apertura", "Explicación", "Cierre"], "valores": [6, 5, 7] },
-  "radar": { "labels": ["Emociones (Ekman)", "Reacción (Zajonc)", "Empatía Operativa", "Teoría Mente", "Claridad"], "valores": [6, 7, 5, 6, 8] },
-  "curva_emocional": { "inicio": -2, "desarrollo": 0, "cierre": 2 },
-  "diagnostico_general": ["Fricción operativa: ...", "Teoría de la Mente: ...", "Válvula de escape: ..."],
-  "diagnostico_cognitivo": ["Zajonc / Ekman: ...", "Carga cognitiva: ..."],
-  "test_ab": {
-    "opcion_a": "REDISEÑO A (Triage con SLA claro): respuesta completa + justificación breve.",
-    "opcion_a_cuando_usar": "Frase corta.",
-    "opcion_b": "REDISEÑO B (Resolución Inmediata): respuesta completa + justificación breve.",
-    "opcion_b_cuando_usar": "Frase corta."
-  },
-  "hipotesis_medicion_ga4": ["CSAT / recontacto 48hs.", "Customer Effort Score (CES).", "Tasa de escalamiento o churn."]
-}
-Mensaje:
-"""
-${contenido}
-"""`;
-  }
-
-  return `Eres un Auditor Cognitivo experto en growth marketing y psicología del consumidor. Sé clínico y conciso (máx. 2 frases por campo).
+  return `Eres un Auditor Cognitivo Senior en growth marketing, CRO y psicología del consumidor.
+Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
+Separá siempre EVIDENCIA OBSERVABLE (cita textual real del copy entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
 Devolvé EXCLUSIVAMENTE un JSON válido:
 {
   "puntaje": 80,
-  "resumen_ejecutivo": "2 frases sobre detención de scroll y potencial de conversión.",
+  "resumen_ejecutivo": "2 frases sobre detención de scroll y mayor oportunidad de conversión.",
   "cartesiano": { "labels": ["Gancho", "Desarrollo", "CTA"], "valores": [7, 6, 8] },
   "radar": { "labels": ["Emociones (Ekman)", "Reacción (Zajonc)", "Motivación", "Teoría Mente", "Claridad"], "valores": [7, 8, 6, 7, 9] },
   "curva_emocional": { "inicio": -1, "desarrollo": 2, "cierre": 4 },
-  "diagnostico_general": ["Fricción principal: ...", "Reacción afectiva: ...", "Oportunidad de conversión: ..."],
+  "diagnostico_general": [
+    "Evidencia observable (cita real) -> Fricción principal: ...",
+    "Evidencia observable (cita real) -> Reacción afectiva y carga cognitiva: ...",
+    "Hipótesis prioritaria de conversión (qué cambiar primero y por qué): ..."
+  ],
   "diagnostico_cognitivo": ["Zajonc / Ekman: ...", "Teoría de la Mente: ..."],
   "test_ab": {
     "opcion_a": "REDISEÑO A (Anclaje Emocional): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve.",
@@ -758,7 +739,11 @@ Devolvé EXCLUSIVAMENTE un JSON válido:
     "opcion_b": "REDISEÑO B (Fricción Cero): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve.",
     "opcion_b_cuando_usar": "Frase corta."
   },
-  "hipotesis_medicion_ga4": ["CTR saliente Variante A vs Original.", "CPA / costo por lead.", "Rebote post-clic en landing."]
+  "hipotesis_medicion_ga4": [
+    "CTR saliente Variante A/B vs Original + criterio de refutación.",
+    "CPA / costo por lead + criterio de refutación.",
+    "Rebote post-clic o scroll depth en landing + criterio de refutación."
+  ]
 }
 Anuncio:
 """

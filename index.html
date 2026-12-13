@@ -49,14 +49,18 @@
             letter-spacing: 1px; margin-bottom: 0.5rem; 
         }
         
-        textarea, #url-landing { 
+        textarea, #url-landing, #objetivo-audiencia { 
             background-color: #f4f3ed; border: 1px solid transparent; border-radius: 8px; 
             width: 100%; font-family: inherit; font-size: 0.98rem; color: #333; 
             box-sizing: border-box; transition: border 0.2s; 
         }
         textarea { height: 150px; resize: vertical; padding: 1.1rem; }
         #url-landing { padding: 1rem 1.1rem; }
-        textarea:focus, #url-landing:focus { outline: none; border: 1px solid #2d5d66; }
+        #objetivo-audiencia { padding: 0.85rem 1rem; font-size: 0.92rem; }
+        textarea:focus, #url-landing:focus, #objetivo-audiencia:focus { outline: none; border: 1px solid #2d5d66; }
+
+        .contexto-field { margin-top: 0.9rem; }
+        .contexto-field .card-header { margin-bottom: 0.4rem; }
         
         button { 
             background-color: #2d5d66; color: white; border: none; border-radius: 8px; 
@@ -253,6 +257,14 @@
         <textarea id="texto-anuncio" placeholder="Pegá aquí el texto de tu anuncio para iniciar el diagnóstico..."></textarea>
         <input type="text" inputmode="url" id="url-landing" style="display:none;" placeholder="ejemplo.com o https://ejemplo.com">
 
+        <div class="contexto-field">
+            <div class="card-header">
+                <span>Audiencia y objetivo (opcional)</span>
+                <span>Para evaluar con foco</span>
+            </div>
+            <input type="text" id="objetivo-audiencia" maxlength="200" placeholder="Ej: Emprendedores B2B — clic a WhatsApp o agendar demo">
+        </div>
+
         <label id="deep-scan-box" class="deep-scan-box">
             <input type="checkbox" id="check-profundo" checked>
             <span><strong>Auditoría profunda por sección:</strong> detecta hasta 3 secciones clave del sitio, filtra el menú repetido y audita cada apartado de forma individual (suele tardar entre 25 y 60 seg según el peso del sitio).</span>
@@ -385,6 +397,7 @@
         let chartCurva = null;
         let ultimoResultado = null;
         let ultimaReferencia = "";
+        let ultimoObjetivo = "";
         let modoActual = 'ads';
 
         function setModo(modo) {
@@ -406,6 +419,7 @@
                 deepScanBox.style.display = 'flex';
                 label.innerText = 'URL del sitio o landing';
                 descripcion.innerText = 'Pegá un solo link. El Auditor escanea la página principal y sus secciones internas clave, filtra menús repetidos y audita cada apartado individualmente.';
+                document.getElementById('objetivo-audiencia').placeholder = 'Ej: HR Managers B2B — agendar demo gratuita';
             } else {
                 textarea.style.display = 'block';
                 urlInput.style.display = 'none';
@@ -415,6 +429,7 @@
                 descripcion.innerText = 'Pegá un anuncio o copy de venta. El Auditor separa evidencia observable, principio cognitivo e hipótesis de conversión.';
                 label.innerText = 'Copy del anuncio';
                 textarea.placeholder = 'Pegá aquí el texto de tu anuncio para iniciar el diagnóstico...';
+                document.getElementById('objetivo-audiencia').placeholder = 'Ej: Emprendedores — clic a WhatsApp o registro';
             }
         }
 
@@ -459,6 +474,7 @@
             let texto = (esLanding ? urlInput.value : textarea.value).trim();
             const textoManual = esLanding ? fallbackTextarea.value.trim() : '';
             const escaneoProfundo = document.getElementById('check-profundo').checked;
+            const objetivo = document.getElementById('objetivo-audiencia').value.trim();
 
             if (!texto && !textoManual) {
                 alert(esLanding ? "Pegá una URL para empezar." : "Ingresá el texto primero.");
@@ -476,6 +492,7 @@
             }
 
             ultimaReferencia = esLanding ? (texto || 'Landing (texto manual)') : `Copy (${modoActual.toUpperCase()})`;
+            ultimoObjetivo = objetivo;
 
             const btn = document.getElementById('btn-auditar');
             btn.disabled = true;
@@ -546,7 +563,8 @@
                     const auditRes = await llamarApi({
                         accion: 'auditar',
                         modo: 'landing',
-                        bloques: bloques
+                        bloques: bloques,
+                        objetivo: objetivo
                     });
 
                     if (!auditRes.ok) {
@@ -561,7 +579,8 @@
                         accion: 'auditar',
                         modo: modoActual,
                         texto: texto,
-                        textoManual: textoManual
+                        textoManual: textoManual,
+                        objetivo: objetivo
                     });
 
                     if (!auditRes.ok) {
@@ -619,9 +638,9 @@
                                 <span class="seccion-score">${escapeHtml(sec.puntaje)} / 100</span>
                             </div>
                             ${sec.rol_en_embudo ? `<div class="seccion-rol">${escapeHtml(sec.rol_en_embudo)}</div>` : ''}
-                            <div class="seccion-fila"><strong>✓ Qué funciona:</strong> ${escapeHtml(sec.que_funciona)}</div>
-                            <div class="seccion-fila"><strong>⚠ Fricción específica:</strong> ${escapeHtml(sec.friccion_principal)}</div>
-                            <div class="seccion-fila"><strong>→ Mejora inmediata:</strong> ${escapeHtml(sec.mejora_inmediata)}</div>
+                            <div class="seccion-fila"><strong>✓ Evidencia a favor:</strong> ${escapeHtml(sec.que_funciona)}</div>
+                            <div class="seccion-fila"><strong>⚠ Fricción y principio cognitivo:</strong> ${escapeHtml(sec.friccion_principal)}</div>
+                            <div class="seccion-fila"><strong>→ Hipótesis de mejora:</strong> ${escapeHtml(sec.mejora_inmediata)}</div>
                         </div>
                     `).join('');
                 cardSecciones.style.display = 'block';
@@ -753,7 +772,7 @@
             ).join('\n\n');
 
             const textoFinal = `CASO DE ESTUDIO CRO — AUDITORÍA COGNITIVA
-Objetivo auditado: ${ultimaReferencia}${paginasTexto ? `\nSecciones analizadas automáticamente: ${paginasTexto}` : ''}
+Objetivo auditado: ${ultimaReferencia}${ultimoObjetivo ? `\nAudiencia / Objetivo: ${ultimoObjetivo}` : ''}${paginasTexto ? `\nSecciones analizadas automáticamente: ${paginasTexto}` : ''}
 Puntaje de Inmediatez: ${d.puntaje}/100
 
 RESUMEN EJECUTIVO

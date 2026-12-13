@@ -87,6 +87,7 @@ module.exports = async function handler(req, res) {
     const modo = body?.modo === "landing" ? "landing" : "ads";
     const texto = (body?.texto || "").trim();
     const textoManual = (body?.textoManual || "").trim();
+    const objetivo = (body?.objetivo || "").trim().substring(0, 200);
     const bloquesEntrada = Array.isArray(body?.bloques) ? body.bloques : [];
 
     // Armamos versión normal y versión compacta (por si una web muy densa necesita un reintento más liviano)
@@ -102,8 +103,8 @@ module.exports = async function handler(req, res) {
     }
 
     const esMultiseccion = paginasEscaneadas.length > 1;
-    const promptNormal = construirPrompt(modo, contenidoNormal, paginasEscaneadas, esMultiseccion);
-    const promptCompacto = construirPrompt(modo, contenidoCompacto, paginasEscaneadas, esMultiseccion);
+    const promptNormal = construirPrompt(modo, contenidoNormal, paginasEscaneadas, esMultiseccion, objetivo);
+    const promptCompacto = construirPrompt(modo, contenidoCompacto, paginasEscaneadas, esMultiseccion, objetivo);
 
     // 1. Descubrir modelos flash activos (hasta 4, priorizando estables sobre preview)
     const modelosActivos = apiKey ? await obtenerModelosGeminiActivos(apiKey) : [];
@@ -653,36 +654,42 @@ function extraerTextoVisible(html) {
 // =============================================================================
 // PROMPTS COGNITIVO-COMERCIALES v2.0 (EVIDENCIA -> PRINCIPIO -> HIPÓTESIS)
 // =============================================================================
-function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false) {
+function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false, objetivo = "") {
+  const bloqueObjetivo = objetivo
+    ? `\nCONTEXTO DE AUDIENCIA Y OBJETIVO DE CONVERSIÓN: "${objetivo}". Evaluá toda fricción, relevancia y claridad específicamente frente a este perfil de usuario y esa acción deseada.\n`
+    : '';
+
   if (modo === "landing") {
     const listaPaginas = paginasEscaneadas.map(p => p.nombre).join(', ');
-    const ejemploSecciones = paginasEscaneadas.map(p => ({
+    const puntajesMuestra = [82, 64, 71, 58];
+    const ejemploSecciones = paginasEscaneadas.map((p, idx) => ({
       nombre: p.nombre,
       url: p.url,
-      puntaje: 75,
+      puntaje: puntajesMuestra[idx % puntajesMuestra.length],
       rol_en_embudo: "1 frase sobre su rol en el recorrido.",
-      que_funciona: "1-2 frases con cita textual real de esta página.",
-      friccion_principal: "1-2 frases sobre la falla LIFT específica de esta página.",
-      mejora_inmediata: "1 frase concreta y accionable."
+      que_funciona: "Evidencia (cita textual real entre comillas) -> por qué reduce fricción o aumenta claridad.",
+      friccion_principal: "Evidencia (cita real o elemento faltante) -> Principio cognitivo afectado (ej. carga cognitiva, ambigüedad LIFT, aversión al riesgo) -> impacto.",
+      mejora_inmediata: "Cambio concreto de copy/estructura y qué principio cognitivo resuelve."
     }));
 
     return `Eres un Auditor Cognitivo Senior en CRO y psicología del consumidor.
-Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas: ${listaPaginas})` : ''} usando el Modelo LIFT + Zajonc, Ekman y Teoría de la Mente.
+Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas: ${listaPaginas})` : ''} usando el Modelo LIFT + Zajonc, Ekman y Teoría de la Mente.${bloqueObjetivo}
 
-REGLAS EPISTEMOLÓGICAS:
+REGLAS EPISTEMOLÓGICAS Y DE CALIBRACIÓN:
 - Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
-- Separá siempre EVIDENCIA OBSERVABLE (cita textual real entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
+- Separá siempre EVIDENCIA OBSERVABLE (cita textual real entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO, tanto en lo que funciona como en la fricción.
+- CALIBRACIÓN DE PUNTAJES: Nunca repitas el mismo puntaje en todas las secciones ni uses 75 por defecto. Diferenciá cada sección según su fricción real (40-59 fricción alta, 60-74 media, 75-89 sólida, 90+ excepcional). El "puntaje" global debe reflejar el promedio ponderado real de las secciones.
 - En "auditoria_por_seccion" devolvé exactamente ${paginasEscaneadas.length} ítems (uno por página recibida), sin repetir hallazgos entre páginas.
 
 Devolvé EXCLUSIVAMENTE un JSON válido con esta estructura:
 {
-  "puntaje": 76,
+  "puntaje": 71,
   "resumen_ejecutivo": "2 frases directas: punto fuerte y mayor fuga de conversión.",
   "analisis_continuidad": "${esMultiseccion ? '2-3 frases evaluando si se sostiene la promesa al pasar de la Home a las secciones internas.' : ''}",
   "auditoria_por_seccion": ${JSON.stringify(ejemploSecciones)},
   "cartesiano": {
     "labels": ${esMultiseccion ? JSON.stringify(paginasEscaneadas.map(p => p.nombre)) : '["Hero", "Propuesta", "Prueba Social", "CTA Final"]'},
-    "valores": [${esMultiseccion ? paginasEscaneadas.map(() => 7).join(', ') : '8, 7, 7, 6'}]
+    "valores": [${esMultiseccion ? paginasEscaneadas.map((_, i) => [8, 6, 7, 5][i % 4]).join(', ') : '8, 6, 7, 5'}]
   },
   "radar": {
     "labels": ["Propuesta de Valor", "Relevancia", "Claridad", "Reducción de Ansiedad", "Urgencia"],
@@ -717,9 +724,10 @@ ${contenido}
 """`;
   }
 
-  return `Eres un Auditor Cognitivo Senior en growth marketing, CRO y psicología del consumidor.
+  return `Eres un Auditor Cognitivo Senior en growth marketing, CRO y psicología del consumidor.${bloqueObjetivo}
 Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 Separá siempre EVIDENCIA OBSERVABLE (cita textual real del copy entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
+Calibrá el puntaje real según la fricción detectada (no uses 80 por defecto).
 Devolvé EXCLUSIVAMENTE un JSON válido:
 {
   "puntaje": 80,

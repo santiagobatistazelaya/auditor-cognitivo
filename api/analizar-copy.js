@@ -88,6 +88,7 @@ module.exports = async function handler(req, res) {
     const texto = (body?.texto || "").trim();
     const textoManual = (body?.textoManual || "").trim();
     const objetivo = (body?.objetivo || "").trim().substring(0, 200);
+    const idiomaUI = ['es', 'en', 'fr'].includes(body?.idiomaUI) ? body.idiomaUI : 'es';
     const bloquesEntrada = Array.isArray(body?.bloques) ? body.bloques : [];
 
     // Armamos versión normal y versión compacta (por si una web muy densa necesita un reintento más liviano)
@@ -103,8 +104,8 @@ module.exports = async function handler(req, res) {
     }
 
     const esMultiseccion = paginasEscaneadas.length > 1;
-    const promptNormal = construirPrompt(modo, contenidoNormal, paginasEscaneadas, esMultiseccion, objetivo);
-    const promptCompacto = construirPrompt(modo, contenidoCompacto, paginasEscaneadas, esMultiseccion, objetivo);
+    const promptNormal = construirPrompt(modo, contenidoNormal, paginasEscaneadas, esMultiseccion, objetivo, idiomaUI);
+    const promptCompacto = construirPrompt(modo, contenidoCompacto, paginasEscaneadas, esMultiseccion, objetivo, idiomaUI);
     const responseSchema = construirResponseSchema(modo);
 
     // 1. Descubrir modelos flash activos (hasta 4, priorizando estables sobre preview)
@@ -419,7 +420,7 @@ async function invocarGroq(groqKey, prompt, timeoutMs) {
         max_tokens: 3400,
         response_format: { type: 'json_object' },
         messages: [
-          { role: 'system', content: 'Devuelve exclusivamente un objeto JSON válido respetando exactamente la estructura solicitada, en español.' },
+          { role: 'system', content: 'Devuelve exclusivamente un objeto JSON válido respetando exactamente la estructura y el idioma solicitados.' },
           { role: 'user', content: prompt.substring(0, 14000) }
         ]
       }),
@@ -755,7 +756,10 @@ function construirResponseSchema(modo) {
   };
 }
 
-function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false, objetivo = "") {
+function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false, objetivo = "", idiomaUI = "es") {
+  const mapaIdiomas = { es: "español", en: "inglés", fr: "francés" };
+  const idiomaFallback = mapaIdiomas[idiomaUI] || "español";
+  const reglaIdioma = `\nIDIOMA DE SALIDA (DETECCIÓN AUTOMÁTICA): Detectá automáticamente el idioma principal del contenido analizado. Redactá TODOS los valores textuales del JSON (resumen_ejecutivo, analisis_continuidad, auditoria_por_seccion, labels de cartesiano y radar, diagnostico_general, diagnostico_cognitivo, test_ab y hipotesis_medicion_ga4) en ese mismo idioma detectado, adaptando también las etiquetas del radar al idioma detectado. Si el contenido es demasiado corto o ambiguo para identificar su idioma, respondé en ${idiomaFallback}.`;
   const bloqueObjetivo = objetivo
     ? `\nCONTEXTO DE AUDIENCIA Y OBJETIVO DE CONVERSIÓN: "${objetivo}". Evaluá toda fricción, relevancia y claridad específicamente frente a este perfil de usuario y esa acción deseada.\n`
     : '';
@@ -769,7 +773,7 @@ function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion
     return `Eres un Auditor Cognitivo Senior en CRO y psicología del consumidor.
 Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas: ${listaPaginas})` : ''} usando el Modelo LIFT + Zajonc, Ekman y Teoría de la Mente.${bloqueObjetivo}
 
-REGLAS EPISTEMOLÓGICAS Y DE CALIBRACIÓN:
+REGLAS EPISTEMOLÓGICAS, DE IDIOMA Y DE CALIBRACIÓN:${reglaIdioma}
 - Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 - Separá siempre EVIDENCIA OBSERVABLE (cita textual real entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO, tanto en lo que funciona como en la fricción.
 - CALIBRACIÓN DE PUNTAJES: Evaluá cada sección de forma independiente en escala 0-100 (40-59 fricción alta, 60-74 media, 75-89 sólida, 90+ excepcional). Nunca repitas el mismo puntaje entre secciones salvo coincidencia justificada. El "puntaje" global debe ser el promedio ponderado real de las secciones.
@@ -797,7 +801,7 @@ ${contenido}
   return `Eres un Auditor Cognitivo Senior en growth marketing, CRO y psicología del consumidor.${bloqueObjetivo}
 Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 Separá siempre EVIDENCIA OBSERVABLE (cita textual real del copy entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
-Calibrá el puntaje real (0-100) y los ejes (0-10) según la fricción detectada.
+Calibrá el puntaje real (0-100) y los ejes (0-10) según la fricción detectada.${reglaIdioma}
 
 CAMPOS REQUERIDOS EN EL JSON:
 - puntaje: entero 0-100.

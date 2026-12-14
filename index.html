@@ -180,6 +180,85 @@
 
         .cuando-usar { color: #2d5d66; font-weight: 700; font-size: 0.85rem; margin: 6px 0 8px 0; }
 
+        .btn-ejemplo {
+            background: transparent; color: #2d5d66; border: none; padding: 0;
+            margin: 0; width: auto; font-size: 0.74rem; font-family: monospace;
+            text-transform: uppercase; letter-spacing: 0.8px; cursor: pointer;
+            text-decoration: underline; font-weight: 700;
+        }
+        .btn-ejemplo:hover { opacity: 0.75; }
+
+        .objetivo-badge {
+            display: none; margin: 0.65rem auto 0 auto; padding: 5px 12px;
+            background: #f4f3ed; border: 1px solid #d9d8ce; border-radius: 20px;
+            font-size: 0.82rem; color: #2d5d66; font-weight: 600; width: fit-content;
+        }
+
+        .ab-header {
+            display: flex; justify-content: space-between; align-items: center;
+            gap: 8px; flex-wrap: wrap;
+        }
+
+        /* Historial y Comparador */
+        .historial-card {
+            display: none; background: #ffffff; border: 1px solid #eaeaea;
+            border-radius: 12px; padding: 1.25rem 1.5rem; width: 100%; max-width: 660px;
+            margin-top: 1.25rem; box-shadow: 0 10px 30px rgba(0,0,0,0.03);
+            box-sizing: border-box;
+        }
+        .historial-header {
+            display: flex; justify-content: space-between; align-items: center;
+            gap: 10px; margin-bottom: 0.85rem; flex-wrap: wrap;
+        }
+        .historial-header h3 { margin: 0; font-size: 0.95rem; color: #222; }
+        .historial-actions { display: flex; gap: 8px; align-items: center; }
+        .btn-mini {
+            background: #f4f3ed; color: #2d5d66; border: 1px solid #d1d1c7;
+            border-radius: 6px; padding: 4px 10px; font-size: 0.76rem;
+            font-weight: 600; cursor: pointer; margin-top: 0; width: auto;
+        }
+        .btn-mini:hover { background: #2d5d66; color: #fff; border-color: #2d5d66; }
+        .btn-mini:disabled { opacity: 0.45; cursor: not-allowed; background: #f4f3ed; color: #777; }
+        .historial-list { display: flex; flex-direction: column; gap: 6px; }
+        .historial-item {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 10px; background: #f7f6f1; border: 1px solid #e7e5dc;
+            border-radius: 8px; padding: 0.6rem 0.85rem; font-size: 0.84rem;
+        }
+        .historial-item-left {
+            display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;
+        }
+        .historial-check { width: 15px; height: 15px; accent-color: #2d5d66; cursor: pointer; flex-shrink: 0; }
+        .historial-link {
+            cursor: pointer; color: #1d3b41; font-weight: 600;
+            white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+        .historial-link:hover { text-decoration: underline; }
+        .historial-meta { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+        .historial-fecha { font-size: 0.75rem; color: #777; }
+        .historial-score {
+            background: #2d5d66; color: #fff; border-radius: 12px;
+            padding: 2px 8px; font-size: 0.74rem; font-weight: 700;
+        }
+
+        .comparador-card { display: none; border: 1px solid #cfe0dd; background: #fbfdfc; }
+        .comp-banner {
+            display: flex; align-items: center; justify-content: space-between;
+            gap: 12px; flex-wrap: wrap; background: #eef3f2; padding: 0.9rem 1.1rem;
+            border-radius: 8px; margin-bottom: 1rem;
+        }
+        .comp-delta {
+            font-size: 1.05rem; font-weight: 800; padding: 4px 12px; border-radius: 20px;
+        }
+        .delta-pos { background: #d6f0df; color: #155724; }
+        .delta-neg { background: #f8d7da; color: #721c24; }
+        .delta-neu { background: #e8e7df; color: #444; }
+        .comp-table { width: 100%; border-collapse: collapse; font-size: 0.88rem; }
+        .comp-table th, .comp-table td {
+            padding: 0.55rem 0.65rem; border-bottom: 1px solid #ecebe4; text-align: left;
+        }
+        .comp-table th { font-size: 0.78rem; text-transform: uppercase; color: #666; }
+
         .footer-text { 
             font-family: monospace; font-size: 0.72rem; color: #888; 
             text-transform: uppercase; letter-spacing: 1px; margin-top: 3rem; text-align: center; 
@@ -189,7 +268,7 @@
         @page { size: auto; margin: 10mm; }
         @media print {
             body { background: #ffffff; padding: 0; }
-            .main-card, .portfolio-actions, .btn-export, .badge { display: none !important; }
+            .main-card, .historial-card, .comparador-card, .portfolio-actions, .btn-export, .btn-mini, .badge { display: none !important; }
             .header-container { margin-bottom: 0.5rem; }
             .header-container h1 { font-size: 1.7rem; margin-bottom: 0.25rem; }
             .header-container p.subtitle { font-size: 0.9rem; }
@@ -251,7 +330,10 @@
 
         <div class="card-header">
             <span id="input-label">Copy del anuncio</span>
-            <span id="char-counter">0 caracteres</span>
+            <div style="display:flex; gap:12px; align-items:center;">
+                <button type="button" class="btn-ejemplo" onclick="cargarEjemplo()">✨ Probar con ejemplo</button>
+                <span id="char-counter">0 caracteres</span>
+            </div>
         </div>
 
         <textarea id="texto-anuncio" placeholder="Pegá aquí el texto de tu anuncio para iniciar el diagnóstico..."></textarea>
@@ -279,7 +361,26 @@
         <button onclick="auditarCopy()" id="btn-auditar">Auditar</button>
     </div>
 
+    <div id="historial-card" class="historial-card">
+        <div class="historial-header">
+            <h3 id="historial-titulo">Historial reciente</h3>
+            <div class="historial-actions">
+                <button type="button" class="btn-mini" id="btn-comparar" onclick="compararSeleccionados()" disabled>⚖️ Comparar (0/2)</button>
+                <button type="button" class="btn-mini" onclick="limpiarHistorial()">Limpiar</button>
+            </div>
+        </div>
+        <div id="historial-list" class="historial-list"></div>
+    </div>
+
     <div id="dashboard" class="dashboard">
+
+        <div class="result-card comparador-card" id="comparador-card">
+            <div class="historial-header">
+                <h3>Comparativa Antes / Después</h3>
+                <button type="button" class="btn-mini" onclick="cerrarComparador()">Cerrar</button>
+            </div>
+            <div id="comparador-contenido"></div>
+        </div>
 
         <div class="portfolio-actions">
             <button type="button" class="btn-action-secondary" onclick="copiarCasoPortfolio()" id="btn-copiar-caso">📋 Copiar para LinkedIn / Notion</button>
@@ -289,6 +390,7 @@
         <div class="result-card" style="text-align: center;">
             <h3 style="text-transform: uppercase; letter-spacing: 1px; font-size: 0.85rem; color: #666; border: none; margin-bottom: 0;">Puntuación de Inmediatez Cognitiva</h3>
             <h1 id="puntaje-visual" style="font-size: 3.8rem; color: #2d5d66; margin: 6px 0;">-- / 100</h1>
+            <div id="objetivo-badge" class="objetivo-badge"></div>
             <div id="scanned-pages" class="scanned-pages"></div>
             <div id="resumen-ejecutivo" class="resumen-banner" style="display:none;"></div>
         </div>
@@ -347,12 +449,18 @@
             <h3>Propuestas de Rediseño (Test A/B)</h3>
             <div style="display: flex; flex-direction: column; gap: 16px;">
                 <div class="diag-box">
-                    <strong>Opción A</strong>
+                    <div class="ab-header">
+                        <strong>Opción A</strong>
+                        <button type="button" class="btn-mini" onclick="copiarVariante('test-a', this)">📋 Copiar Opción A</button>
+                    </div>
                     <div id="test-a-uso" class="cuando-usar"></div>
                     <div id="test-a"></div>
                 </div>
                 <div class="diag-box">
-                    <strong>Opción B</strong>
+                    <div class="ab-header">
+                        <strong>Opción B</strong>
+                        <button type="button" class="btn-mini" onclick="copiarVariante('test-b', this)">📋 Copiar Opción B</button>
+                    </div>
                     <div id="test-b-uso" class="cuando-usar"></div>
                     <div id="test-b"></div>
                 </div>
@@ -592,6 +700,14 @@
 
                 antibotBox.style.display = 'none';
                 ultimoResultado = resultadoFinal;
+                guardarEnHistorial({
+                    id: String(Date.now()),
+                    fechaISO: new Date().toISOString(),
+                    modo: modoActual,
+                    referencia: ultimaReferencia,
+                    objetivo: ultimoObjetivo,
+                    resultado: resultadoFinal
+                });
                 renderDashboard(resultadoFinal);
 
             } catch (error) {
@@ -609,6 +725,14 @@
             dashboard.style.display = 'flex';
 
             document.getElementById('puntaje-visual').innerText = data.puntaje ? `${data.puntaje} / 100` : '-- / 100';
+
+            const objetivoBadge = document.getElementById('objetivo-badge');
+            if (ultimoObjetivo) {
+                objetivoBadge.innerText = `🎯 Audiencia / Objetivo: ${ultimoObjetivo}`;
+                objetivoBadge.style.display = 'inline-block';
+            } else {
+                objetivoBadge.style.display = 'none';
+            }
 
             const scannedContainer = document.getElementById('scanned-pages');
             if (data.paginas_escaneadas && data.paginas_escaneadas.length > 0) {
@@ -819,6 +943,167 @@ ${ga4Texto}`;
             link.href = tempCanvas.toDataURL('image/png', 1.0); 
             link.click();
         }
+
+        function cargarEjemplo() {
+            const objInput = document.getElementById('objetivo-audiencia');
+            if (modoActual === 'landing') {
+                urlInput.value = 'https://linear.app';
+                objInput.value = 'Equipos de producto y engineering — iniciar prueba gratuita';
+                antibotBox.style.display = 'none';
+                fallbackTextarea.value = '';
+            } else {
+                textarea.value = '¿Cansado de perder clientes por responder tarde en WhatsApp? Nuestra plataforma automatiza tus ventas 24/7 con IA avanzada para que escales tu negocio sin esfuerzo. Probala hoy mismo y llevá tu empresa al siguiente nivel. Hacé clic en Más información.';
+                counter.textContent = textarea.value.length + ' caracteres';
+                objInput.value = 'Dueños de pymes y ecommerce — clic para agendar demo';
+            }
+            const btn = document.getElementById('btn-auditar');
+            btn.innerText = 'Auditar ejemplo cargado';
+            setTimeout(() => { if (!btn.disabled) btn.innerText = 'Auditar'; }, 2200);
+        }
+
+        function copiarVariante(elemId, btnEl) {
+            const texto = document.getElementById(elemId)?.innerText || '';
+            if (!texto) return;
+            navigator.clipboard.writeText(texto).then(() => {
+                const orig = btnEl.innerText;
+                btnEl.innerText = '✅ Copiado';
+                setTimeout(() => { btnEl.innerText = orig; }, 1800);
+            });
+        }
+
+        const HISTORIAL_KEY = 'auditor_cognitivo_historial_v2';
+        let seleccionComparar = [];
+
+        function leerHistorial() {
+            try {
+                const raw = localStorage.getItem(HISTORIAL_KEY);
+                const parsed = JSON.parse(raw || '[]');
+                return Array.isArray(parsed) ? parsed : [];
+            } catch {
+                return [];
+            }
+        }
+
+        function guardarEnHistorial(item) {
+            const lista = leerHistorial();
+            lista.unshift(item);
+            try {
+                localStorage.setItem(HISTORIAL_KEY, JSON.stringify(lista.slice(0, 10)));
+            } catch {}
+            seleccionComparar = [];
+            renderHistorial();
+        }
+
+        function limpiarHistorial() {
+            localStorage.removeItem(HISTORIAL_KEY);
+            seleccionComparar = [];
+            cerrarComparador();
+            renderHistorial();
+        }
+
+        function toggleComparar(id, checked) {
+            if (checked) {
+                if (seleccionComparar.length >= 2) seleccionComparar.shift();
+                seleccionComparar.push(id);
+            } else {
+                seleccionComparar = seleccionComparar.filter(x => x !== id);
+            }
+            renderHistorial();
+        }
+
+        function abrirDesdeHistorial(id) {
+            const item = leerHistorial().find(x => x.id === id);
+            if (!item) return;
+            modoActual = item.modo === 'landing' ? 'landing' : 'ads';
+            setModo(modoActual);
+            ultimaReferencia = item.referencia || '';
+            ultimoObjetivo = item.objetivo || '';
+            ultimoResultado = item.resultado;
+            renderDashboard(item.resultado);
+        }
+
+        function compararSeleccionados() {
+            if (seleccionComparar.length !== 2) return;
+            const lista = leerHistorial();
+            const itemA = lista.find(x => x.id === seleccionComparar[0]);
+            const itemB = lista.find(x => x.id === seleccionComparar[1]);
+            if (!itemA || !itemB) return;
+
+            // Orden cronológico: más antiguo (Antes) -> más reciente (Después)
+            const [antes, despues] = Number(itemA.id) <= Number(itemB.id) ? [itemA, itemB] : [itemB, itemA];
+            const pAntes = Number(antes.resultado?.puntaje || 0);
+            const pDespues = Number(despues.resultado?.puntaje || 0);
+            const delta = pDespues - pAntes;
+            const deltaClase = delta > 0 ? 'delta-pos' : delta < 0 ? 'delta-neg' : 'delta-neu';
+            const deltaSigno = delta > 0 ? `+${delta}` : `${delta}`;
+
+            const labelsA = antes.resultado?.radar?.labels || [];
+            const valsA = antes.resultado?.radar?.valores || [];
+            const valsB = despues.resultado?.radar?.valores || [];
+
+            const filasRadar = labelsA.map((lbl, idx) => {
+                const va = Number(valsA[idx] ?? 0);
+                const vb = Number(valsB[idx] ?? 0);
+                const d = vb - va;
+                const dTxt = d > 0 ? `+${d}` : `${d}`;
+                return `<tr><td>${escapeHtml(lbl)}</td><td>${va}/10</td><td>${vb}/10</td><td><strong>${dTxt}</strong></td></tr>`;
+            }).join('');
+
+            const cont = document.getElementById('comparador-contenido');
+            cont.innerHTML = `
+                <div class="comp-banner">
+                    <div>
+                        <div style="font-size:0.82rem; color:#555;"><strong>Antes:</strong> ${escapeHtml(antes.referencia)} (${pAntes}/100)</div>
+                        <div style="font-size:0.82rem; color:#555; margin-top:3px;"><strong>Después:</strong> ${escapeHtml(despues.referencia)} (${pDespues}/100)</div>
+                    </div>
+                    <div class="comp-delta ${deltaClase}">${pAntes} → ${pDespues} (${deltaSigno} pts)</div>
+                </div>
+                <table class="comp-table">
+                    <thead><tr><th>Dimensión</th><th>Antes</th><th>Después</th><th>Δ</th></tr></thead>
+                    <tbody>${filasRadar}</tbody>
+                </table>`;
+
+            document.getElementById('comparador-card').style.display = 'block';
+            document.getElementById('dashboard').style.display = 'flex';
+            document.getElementById('comparador-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+
+        function cerrarComparador() {
+            document.getElementById('comparador-card').style.display = 'none';
+        }
+
+        function renderHistorial() {
+            const lista = leerHistorial();
+            const card = document.getElementById('historial-card');
+            if (lista.length === 0) {
+                card.style.display = 'none';
+                return;
+            }
+            card.style.display = 'block';
+            document.getElementById('historial-titulo').innerText = `Historial reciente (${lista.length})`;
+            const btnComp = document.getElementById('btn-comparar');
+            btnComp.disabled = seleccionComparar.length !== 2;
+            btnComp.innerText = `⚖️ Comparar (${seleccionComparar.length}/2)`;
+
+            document.getElementById('historial-list').innerHTML = lista.map(item => {
+                const icono = item.modo === 'landing' ? '🌐' : '📢';
+                const fecha = new Date(item.fechaISO).toLocaleDateString('es-UY', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+                const checked = seleccionComparar.includes(item.id) ? 'checked' : '';
+                return `
+                    <div class="historial-item">
+                        <div class="historial-item-left">
+                            <input type="checkbox" class="historial-check" ${checked} onchange="toggleComparar('${escapeHtml(item.id)}', this.checked)" title="Seleccionar para comparar">
+                            <span class="historial-link" onclick="abrirDesdeHistorial('${escapeHtml(item.id)}')">${icono} ${escapeHtml(item.referencia)}</span>
+                        </div>
+                        <div class="historial-meta">
+                            <span class="historial-fecha">${escapeHtml(fecha)}</span>
+                            <span class="historial-score">${escapeHtml(item.resultado?.puntaje ?? '--')}/100</span>
+                        </div>
+                    </div>`;
+            }).join('');
+        }
+
+        renderHistorial();
     </script>
 </body>
 </html>

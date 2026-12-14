@@ -105,6 +105,7 @@ module.exports = async function handler(req, res) {
     const esMultiseccion = paginasEscaneadas.length > 1;
     const promptNormal = construirPrompt(modo, contenidoNormal, paginasEscaneadas, esMultiseccion, objetivo);
     const promptCompacto = construirPrompt(modo, contenidoCompacto, paginasEscaneadas, esMultiseccion, objetivo);
+    const responseSchema = construirResponseSchema(modo);
 
     // 1. Descubrir modelos flash activos (hasta 4, priorizando estables sobre preview)
     const modelosActivos = apiKey ? await obtenerModelosGeminiActivos(apiKey) : [];
@@ -122,7 +123,7 @@ module.exports = async function handler(req, res) {
       const promptUsar = i === 0 ? promptNormal : promptCompacto;
       const timeoutModelo = i === 0 ? Math.min(24000, disponible - 2000) : Math.min(18000, disponible - 2000);
 
-      const intento = await invocarGemini(apiKey, modelo, promptUsar, timeoutModelo);
+      const intento = await invocarGemini(apiKey, modelo, promptUsar, timeoutModelo, responseSchema);
       if (intento.ok) {
         jsonResponse = intento.data;
       } else {
@@ -144,7 +145,7 @@ module.exports = async function handler(req, res) {
     if (!jsonResponse && apiKey && modelosActivos.length > 0 && tiempoRestante() >= 14000) {
       await new Promise(r => setTimeout(r, 1500));
       const modeloRetry = modelosActivos[0];
-      const intentoFinal = await invocarGemini(apiKey, modeloRetry, promptCompacto, Math.min(20000, tiempoRestante() - 1500));
+      const intentoFinal = await invocarGemini(apiKey, modeloRetry, promptCompacto, Math.min(20000, tiempoRestante() - 1500), responseSchema);
       if (intentoFinal.ok) {
         jsonResponse = intentoFinal.data;
       } else {
@@ -345,28 +346,44 @@ async function obtenerModelosGeminiActivos(apiKey) {
   }
 }
 
-async function invocarGemini(apiKey, modelo, prompt, timeoutMs) {
+async function invocarGemini(apiKey, modelo, prompt, timeoutMs, responseSchema = null) {
   const t0 = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
 
+  const buildBody = (usarSchema) => ({
+    contents: [{ parts: [{ text: prompt }] }],
+    generationConfig: {
+      response_mime_type: "application/json",
+      ...(usarSchema && responseSchema ? { response_schema: responseSchema } : {}),
+      temperature: 0.2,
+      maxOutputTokens: 3600
+    }
+  });
+
   try {
-    const response = await fetch(
+    let response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ parts: [{ text: prompt }] }],
-          generationConfig: {
-            response_mime_type: "application/json",
-            temperature: 0.2,
-            maxOutputTokens: 3600
-          }
-        }),
+        body: JSON.stringify(buildBody(true)),
         signal: controller.signal
       }
     );
+
+    // Si algún modelo específico rechaza response_schema con 400, reintenta solo con response_mime_type
+    if (response.status === 400 && responseSchema) {
+      response = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${modelo}:generateContent?key=${apiKey}`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(buildBody(false)),
+          signal: controller.signal
+        }
+      );
+    }
 
     const data = await response.json();
     const seg = Math.round((Date.now() - t0) / 1000);
@@ -652,25 +669,102 @@ function extraerTextoVisible(html) {
 }
 
 // =============================================================================
-// PROMPTS COGNITIVO-COMERCIALES v2.0 (EVIDENCIA -> PRINCIPIO -> HIPÓTESIS)
+// ESQUEMA TIPADO (EVITA ANCLAJE A NÚMEROS DE EJEMPLO) Y PROMPTS v2.0
 // =============================================================================
+function construirResponseSchema(modo) {
+  const baseProperties = {
+    puntaje: { type: "INTEGER", description: "Puntaje global 0-100 calculado según la fricción real detectada." },
+    resumen_ejecutivo: { type: "STRING", description: "2 frases directas: punto fuerte y mayor fuga de conversión." },
+    cartesiano: {
+      type: "OBJECT",
+      properties: {
+        labels: { type: "ARRAY", items: { type: "STRING" } },
+        valores: { type: "ARRAY", items: { type: "INTEGER" }, description: "Enteros 0-10 para cada etiqueta." }
+      },
+      required: ["labels", "valores"]
+    },
+    radar: {
+      type: "OBJECT",
+      properties: {
+        labels: { type: "ARRAY", items: { type: "STRING" } },
+        valores: { type: "ARRAY", items: { type: "INTEGER" }, description: "5 enteros 0-10 según desempeño real en cada eje." }
+      },
+      required: ["labels", "valores"]
+    },
+    curva_emocional: {
+      type: "OBJECT",
+      properties: {
+        inicio: { type: "INTEGER", description: "Entero entre -5 y 5" },
+        desarrollo: { type: "INTEGER", description: "Entero entre -5 y 5" },
+        cierre: { type: "INTEGER", description: "Entero entre -5 y 5" }
+      },
+      required: ["inicio", "desarrollo", "cierre"]
+    },
+    diagnostico_general: { type: "ARRAY", items: { type: "STRING" } },
+    diagnostico_cognitivo: { type: "ARRAY", items: { type: "STRING" } },
+    test_ab: {
+      type: "OBJECT",
+      properties: {
+        opcion_a: { type: "STRING" },
+        opcion_a_cuando_usar: { type: "STRING" },
+        opcion_b: { type: "STRING" },
+        opcion_b_cuando_usar: { type: "STRING" }
+      },
+      required: ["opcion_a", "opcion_a_cuando_usar", "opcion_b", "opcion_b_cuando_usar"]
+    },
+    hipotesis_medicion_ga4: { type: "ARRAY", items: { type: "STRING" } }
+  };
+
+  const baseRequired = [
+    "puntaje",
+    "resumen_ejecutivo",
+    "cartesiano",
+    "radar",
+    "curva_emocional",
+    "diagnostico_general",
+    "diagnostico_cognitivo",
+    "test_ab",
+    "hipotesis_medicion_ga4"
+  ];
+
+  if (modo === "landing") {
+    baseProperties.analisis_continuidad = { type: "STRING" };
+    baseProperties.auditoria_por_seccion = {
+      type: "ARRAY",
+      items: {
+        type: "OBJECT",
+        properties: {
+          nombre: { type: "STRING" },
+          url: { type: "STRING" },
+          puntaje: { type: "INTEGER", description: "Entero 0-100 diferenciado según la fricción real de esta sección." },
+          rol_en_embudo: { type: "STRING" },
+          que_funciona: { type: "STRING" },
+          friccion_principal: { type: "STRING" },
+          mejora_inmediata: { type: "STRING" }
+        },
+        required: ["nombre", "url", "puntaje", "rol_en_embudo", "que_funciona", "friccion_principal", "mejora_inmediata"]
+      }
+    };
+    baseRequired.push("analisis_continuidad", "auditoria_por_seccion");
+  }
+
+  return {
+    type: "OBJECT",
+    properties: baseProperties,
+    required: baseRequired
+  };
+}
+
 function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false, objetivo = "") {
   const bloqueObjetivo = objetivo
     ? `\nCONTEXTO DE AUDIENCIA Y OBJETIVO DE CONVERSIÓN: "${objetivo}". Evaluá toda fricción, relevancia y claridad específicamente frente a este perfil de usuario y esa acción deseada.\n`
     : '';
 
   if (modo === "landing") {
-    const listaPaginas = paginasEscaneadas.map(p => p.nombre).join(', ');
-    const puntajesMuestra = [82, 64, 71, 58];
-    const ejemploSecciones = paginasEscaneadas.map((p, idx) => ({
-      nombre: p.nombre,
-      url: p.url,
-      puntaje: puntajesMuestra[idx % puntajesMuestra.length],
-      rol_en_embudo: "1 frase sobre su rol en el recorrido.",
-      que_funciona: "Evidencia (cita textual real entre comillas) -> por qué reduce fricción o aumenta claridad.",
-      friccion_principal: "Evidencia (cita real o elemento faltante) -> Principio cognitivo afectado (ej. carga cognitiva, ambigüedad LIFT, aversión al riesgo) -> impacto.",
-      mejora_inmediata: "Cambio concreto de copy/estructura y qué principio cognitivo resuelve."
-    }));
+    const listaPaginas = paginasEscaneadas.map(p => `${p.nombre} (${p.url})`).join(' | ');
+    const labelsCartesiano = esMultiseccion
+      ? JSON.stringify(paginasEscaneadas.map(p => p.nombre))
+      : '["Hero", "Propuesta", "Prueba Social", "CTA Final"]';
 
     return `Eres un Auditor Cognitivo Senior en CRO y psicología del consumidor.
 Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas: ${listaPaginas})` : ''} usando el Modelo LIFT + Zajonc, Ekman y Teoría de la Mente.${bloqueObjetivo}
@@ -678,45 +772,21 @@ Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas:
 REGLAS EPISTEMOLÓGICAS Y DE CALIBRACIÓN:
 - Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 - Separá siempre EVIDENCIA OBSERVABLE (cita textual real entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO, tanto en lo que funciona como en la fricción.
-- CALIBRACIÓN DE PUNTAJES: Nunca repitas el mismo puntaje en todas las secciones ni uses 75 por defecto. Diferenciá cada sección según su fricción real (40-59 fricción alta, 60-74 media, 75-89 sólida, 90+ excepcional). El "puntaje" global debe reflejar el promedio ponderado real de las secciones.
-- En "auditoria_por_seccion" devolvé exactamente ${paginasEscaneadas.length} ítems (uno por página recibida), sin repetir hallazgos entre páginas.
+- CALIBRACIÓN DE PUNTAJES: Evaluá cada sección de forma independiente en escala 0-100 (40-59 fricción alta, 60-74 media, 75-89 sólida, 90+ excepcional). Nunca repitas el mismo puntaje entre secciones salvo coincidencia justificada. El "puntaje" global debe ser el promedio ponderado real de las secciones.
+- En "auditoria_por_seccion" devolvé exactamente ${paginasEscaneadas.length} ítems (uno por página recibida, en el mismo orden), sin repetir hallazgos entre páginas.
 
-Devolvé EXCLUSIVAMENTE un JSON válido con esta estructura:
-{
-  "puntaje": 71,
-  "resumen_ejecutivo": "2 frases directas: punto fuerte y mayor fuga de conversión.",
-  "analisis_continuidad": "${esMultiseccion ? '2-3 frases evaluando si se sostiene la promesa al pasar de la Home a las secciones internas.' : ''}",
-  "auditoria_por_seccion": ${JSON.stringify(ejemploSecciones)},
-  "cartesiano": {
-    "labels": ${esMultiseccion ? JSON.stringify(paginasEscaneadas.map(p => p.nombre)) : '["Hero", "Propuesta", "Prueba Social", "CTA Final"]'},
-    "valores": [${esMultiseccion ? paginasEscaneadas.map((_, i) => [8, 6, 7, 5][i % 4]).join(', ') : '8, 6, 7, 5'}]
-  },
-  "radar": {
-    "labels": ["Propuesta de Valor", "Relevancia", "Claridad", "Reducción de Ansiedad", "Urgencia"],
-    "valores": [8, 7, 6, 7, 4]
-  },
-  "curva_emocional": { "inicio": 2, "desarrollo": 0, "cierre": 1 },
-  "diagnostico_general": [
-    "Evidencia observable (cita real) -> Fricción LIFT: ...",
-    "Evidencia observable (cita real) -> Punto fuerte estructural: ...",
-    "Hipótesis prioritaria (qué cambiar primero y por qué): ..."
-  ],
-  "diagnostico_cognitivo": [
-    "Zajonc / Ekman: ...",
-    "Teoría de la Mente: ..."
-  ],
-  "test_ab": {
-    "opcion_a": "REDISEÑO A (Claridad Funcional): [TÍTULO] ... [SUBTÍTULO] ... [CTA] ... Justificación en 1 frase.",
-    "opcion_a_cuando_usar": "Frase corta.",
-    "opcion_b": "REDISEÑO B (Urgencia + Anti-Fricción): [TÍTULO] ... [SUBTÍTULO] ... [CTA] ... Justificación en 1 frase.",
-    "opcion_b_cuando_usar": "Frase corta."
-  },
-  "hipotesis_medicion_ga4": [
-    "Evento/métrica 1 en GA4 + criterio de refutación (qué resultado invalida la hipótesis).",
-    "Evento/métrica 2 en GA4 + criterio de refutación.",
-    "Evento custom 3 para medir la fricción + criterio de refutación."
-  ]
-}
+CAMPOS REQUERIDOS EN EL JSON:
+- puntaje: entero 0-100 (promedio ponderado real).
+- resumen_ejecutivo: 2 frases directas (punto fuerte y mayor fuga de conversión).
+- analisis_continuidad: ${esMultiseccion ? '2-3 frases evaluando si se sostiene la promesa al pasar de la Home a las secciones internas.' : '"" (cadena vacía).'}
+- auditoria_por_seccion: array de ${paginasEscaneadas.length} objetos con { nombre, url, puntaje (entero 0-100), rol_en_embudo, que_funciona (cita textual real -> por qué reduce fricción), friccion_principal (evidencia real -> principio cognitivo afectado -> impacto), mejora_inmediata (cambio concreto + principio que resuelve) }.
+- cartesiano: { labels: ${labelsCartesiano}, valores: array de enteros 0-10 según retención/captación real de cada ítem }.
+- radar: { labels: ["Propuesta de Valor", "Relevancia", "Claridad", "Reducción de Ansiedad", "Urgencia"], valores: array de 5 enteros 0-10 }.
+- curva_emocional: { inicio, desarrollo, cierre } con enteros entre -5 y +5.
+- diagnostico_general: 3 strings con formato "Evidencia observable (cita real) -> Fricción LIFT / Punto fuerte / Hipótesis prioritaria".
+- diagnostico_cognitivo: 2 strings ("Zajonc / Ekman: ..." y "Teoría de la Mente: ...").
+- test_ab: { opcion_a ("REDISEÑO A (Claridad Funcional): [TÍTULO] ... [SUBTÍTULO] ... [CTA] ... Justificación en 1 frase."), opcion_a_cuando_usar, opcion_b ("REDISEÑO B (Urgencia + Anti-Fricción): [TÍTULO] ... [SUBTÍTULO] ... [CTA] ... Justificación en 1 frase."), opcion_b_cuando_usar }.
+- hipotesis_medicion_ga4: 3 strings, cada uno con evento/métrica en GA4 + criterio de refutación (qué resultado invalida la hipótesis).
 
 Contenido extraído:
 """
@@ -727,32 +797,19 @@ ${contenido}
   return `Eres un Auditor Cognitivo Senior en growth marketing, CRO y psicología del consumidor.${bloqueObjetivo}
 Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 Separá siempre EVIDENCIA OBSERVABLE (cita textual real del copy entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
-Calibrá el puntaje real según la fricción detectada (no uses 80 por defecto).
-Devolvé EXCLUSIVAMENTE un JSON válido:
-{
-  "puntaje": 80,
-  "resumen_ejecutivo": "2 frases sobre detención de scroll y mayor oportunidad de conversión.",
-  "cartesiano": { "labels": ["Gancho", "Desarrollo", "CTA"], "valores": [7, 6, 8] },
-  "radar": { "labels": ["Emociones (Ekman)", "Reacción (Zajonc)", "Motivación", "Teoría Mente", "Claridad"], "valores": [7, 8, 6, 7, 9] },
-  "curva_emocional": { "inicio": -1, "desarrollo": 2, "cierre": 4 },
-  "diagnostico_general": [
-    "Evidencia observable (cita real) -> Fricción principal: ...",
-    "Evidencia observable (cita real) -> Reacción afectiva y carga cognitiva: ...",
-    "Hipótesis prioritaria de conversión (qué cambiar primero y por qué): ..."
-  ],
-  "diagnostico_cognitivo": ["Zajonc / Ekman: ...", "Teoría de la Mente: ..."],
-  "test_ab": {
-    "opcion_a": "REDISEÑO A (Anclaje Emocional): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve.",
-    "opcion_a_cuando_usar": "Frase corta.",
-    "opcion_b": "REDISEÑO B (Fricción Cero): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve.",
-    "opcion_b_cuando_usar": "Frase corta."
-  },
-  "hipotesis_medicion_ga4": [
-    "CTR saliente Variante A/B vs Original + criterio de refutación.",
-    "CPA / costo por lead + criterio de refutación.",
-    "Rebote post-clic o scroll depth en landing + criterio de refutación."
-  ]
-}
+Calibrá el puntaje real (0-100) y los ejes (0-10) según la fricción detectada.
+
+CAMPOS REQUERIDOS EN EL JSON:
+- puntaje: entero 0-100.
+- resumen_ejecutivo: 2 frases sobre detención de scroll y mayor oportunidad de conversión.
+- cartesiano: { labels: ["Gancho", "Desarrollo", "CTA"], valores: 3 enteros 0-10 }.
+- radar: { labels: ["Emociones (Ekman)", "Reacción (Zajonc)", "Motivación", "Teoría Mente", "Claridad"], valores: 5 enteros 0-10 }.
+- curva_emocional: { inicio, desarrollo, cierre } con enteros entre -5 y +5.
+- diagnostico_general: 3 strings ("Evidencia observable -> Fricción principal", "Evidencia observable -> Reacción afectiva y carga cognitiva", "Hipótesis prioritaria de conversión").
+- diagnostico_cognitivo: 2 strings ("Zajonc / Ekman: ..." y "Teoría de la Mente: ...").
+- test_ab: { opcion_a ("REDISEÑO A (Anclaje Emocional): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve."), opcion_a_cuando_usar, opcion_b ("REDISEÑO B (Fricción Cero): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve."), opcion_b_cuando_usar }.
+- hipotesis_medicion_ga4: 3 strings (CTR saliente, CPA/lead, rebote post-clic), cada uno con criterio de refutación explícito.
+
 Anuncio:
 """
 ${contenido}

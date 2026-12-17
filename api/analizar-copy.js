@@ -759,7 +759,8 @@ function construirResponseSchema(modo) {
 function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false, objetivo = "", idiomaUI = "es") {
   const mapaIdiomas = { es: "español", en: "inglés", fr: "francés" };
   const idiomaFallback = mapaIdiomas[idiomaUI] || "español";
-  const reglaIdioma = `\nIDIOMA DE SALIDA (DETECCIÓN AUTOMÁTICA): Detectá automáticamente el idioma principal del contenido analizado. Redactá TODOS los valores textuales del JSON (resumen_ejecutivo, analisis_continuidad, auditoria_por_seccion, labels de cartesiano y radar, diagnostico_general, diagnostico_cognitivo, test_ab y hipotesis_medicion_ga4) en ese mismo idioma detectado, adaptando también las etiquetas del radar al idioma detectado. Si el contenido es demasiado corto o ambiguo para identificar su idioma, respondé en ${idiomaFallback}.`;
+  const reglaIdioma = `\nIDIOMA DE SALIDA (DETECCIÓN AUTOMÁTICA ESTRICTA): Detectá automáticamente el idioma principal del contenido analizado. Redactá el 100% de TODOS los valores textuales del JSON en ese idioma detectado (incluyendo encabezados internos como "Redesign A/B", "[Headline]", "[CTA]", "Theory of Mind", los 5 labels del radar y los labels del cartesiano—NUNCA dejes palabras sueltas en español si el contenido está en inglés o francés). Si el contenido es demasiado corto o ambiguo para identificar su idioma, respondé en ${idiomaFallback}.`;
+  const reglaExperimento = `\nRIGOR EXPERIMENTAL (AISLAMIENTO Y CALIDAD):\n- VARIABLE ÚNICA: En cada "mejora_inmediata" y en cada variante de "test_ab", aislá UNA sola variable experimental por test (ej. o bien aclarás qué pasa después de enviar el formulario, o bien agregás prueba social, nunca mezcles dos cambios independientes en la misma hipótesis).\n- MÉTRICA DOWNSTREAM EN GA4: En "hipotesis_medicion_ga4", combiná la micro-conversión inmediata (clic, envío de formulario) con una métrica de calidad posterior (ej. tasa de asistencia a llamada / show-up rate, activación real o lead calificado) para no optimizar envíos vacíos.`;
   const bloqueObjetivo = objetivo
     ? `\nCONTEXTO DE AUDIENCIA Y OBJETIVO DE CONVERSIÓN: "${objetivo}". Evaluá toda fricción, relevancia y claridad específicamente frente a este perfil de usuario y esa acción deseada.\n`
     : '';
@@ -768,12 +769,12 @@ function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion
     const listaPaginas = paginasEscaneadas.map(p => `${p.nombre} (${p.url})`).join(' | ');
     const labelsCartesiano = esMultiseccion
       ? JSON.stringify(paginasEscaneadas.map(p => p.nombre))
-      : '["Hero", "Propuesta", "Prueba Social", "CTA Final"]';
+      : '["Hero", "Value Prop", "Social Proof", "Final CTA"] (traducido al idioma detectado)';
 
     return `Eres un Auditor Cognitivo Senior en CRO y psicología del consumidor.
 Audita este sitio web${esMultiseccion ? ` (${paginasEscaneadas.length} páginas: ${listaPaginas})` : ''} usando el Modelo LIFT + Zajonc, Ekman y Teoría de la Mente.${bloqueObjetivo}
 
-REGLAS EPISTEMOLÓGICAS, DE IDIOMA Y DE CALIBRACIÓN:${reglaIdioma}
+REGLAS EPISTEMOLÓGICAS, DE IDIOMA Y DE CALIBRACIÓN:${reglaIdioma}${reglaExperimento}
 - Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 - Separá siempre EVIDENCIA OBSERVABLE (cita textual real entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO, tanto en lo que funciona como en la fricción.
 - CALIBRACIÓN DE PUNTAJES: Evaluá cada sección de forma independiente en escala 0-100 (40-59 fricción alta, 60-74 media, 75-89 sólida, 90+ excepcional). Nunca repitas el mismo puntaje entre secciones salvo coincidencia justificada. El "puntaje" global debe ser el promedio ponderado real de las secciones.
@@ -783,14 +784,14 @@ CAMPOS REQUERIDOS EN EL JSON:
 - puntaje: entero 0-100 (promedio ponderado real).
 - resumen_ejecutivo: 2 frases directas (punto fuerte y mayor fuga de conversión).
 - analisis_continuidad: ${esMultiseccion ? '2-3 frases evaluando si se sostiene la promesa al pasar de la Home a las secciones internas.' : '"" (cadena vacía).'}
-- auditoria_por_seccion: array de ${paginasEscaneadas.length} objetos con { nombre, url, puntaje (entero 0-100), rol_en_embudo, que_funciona (cita textual real -> por qué reduce fricción), friccion_principal (evidencia real -> principio cognitivo afectado -> impacto), mejora_inmediata (cambio concreto + principio que resuelve) }.
+- auditoria_por_seccion: array de ${paginasEscaneadas.length} objetos con { nombre, url, puntaje (entero 0-100), rol_en_embudo, que_funciona (cita textual real -> por qué reduce fricción), friccion_principal (evidencia real -> principio cognitivo afectado -> impacto), mejora_inmediata (1 único cambio aislado + principio que resuelve) }.
 - cartesiano: { labels: ${labelsCartesiano}, valores: array de enteros 0-10 según retención/captación real de cada ítem }.
-- radar: { labels: ["Propuesta de Valor", "Relevancia", "Claridad", "Reducción de Ansiedad", "Urgencia"], valores: array de 5 enteros 0-10 }.
+- radar: { labels: 5 etiquetas en el idioma detectado equivalentes a [Propuesta de Valor, Relevancia, Claridad, Reducción de Ansiedad, Urgencia], valores: array de 5 enteros 0-10 }.
 - curva_emocional: { inicio, desarrollo, cierre } con enteros entre -5 y +5.
 - diagnostico_general: 3 strings con formato "Evidencia observable (cita real) -> Fricción LIFT / Punto fuerte / Hipótesis prioritaria".
-- diagnostico_cognitivo: 2 strings ("Zajonc / Ekman: ..." y "Teoría de la Mente: ...").
-- test_ab: { opcion_a ("REDISEÑO A (Claridad Funcional): [TÍTULO] ... [SUBTÍTULO] ... [CTA] ... Justificación en 1 frase."), opcion_a_cuando_usar, opcion_b ("REDISEÑO B (Urgencia + Anti-Fricción): [TÍTULO] ... [SUBTÍTULO] ... [CTA] ... Justificación en 1 frase."), opcion_b_cuando_usar }.
-- hipotesis_medicion_ga4: 3 strings, cada uno con evento/métrica en GA4 + criterio de refutación (qué resultado invalida la hipótesis).
+- diagnostico_cognitivo: 2 strings (el 1ro sobre Zajonc/Ekman y el 2do sobre Teoría de la Mente, con el encabezado en el idioma detectado).
+- test_ab: { opcion_a (variante A de claridad funcional con 1 sola variable cambiada: Título, Subtítulo, CTA y justificación en 1 frase, todo en el idioma detectado), opcion_a_cuando_usar, opcion_b (variante B de urgencia/anti-fricción con 1 sola variable cambiada: Título, Subtítulo, CTA y justificación en 1 frase, todo en el idioma detectado), opcion_b_cuando_usar }.
+- hipotesis_medicion_ga4: 3 strings, cada uno con evento inmediato en GA4 + métrica downstream de calidad + criterio de refutación (qué resultado invalida la hipótesis).
 
 Contenido extraído:
 """
@@ -801,18 +802,18 @@ ${contenido}
   return `Eres un Auditor Cognitivo Senior en growth marketing, CRO y psicología del consumidor.${bloqueObjetivo}
 Sé riguroso, cognitivo-comercial y conciso (máx. 2 frases por campo, cero relleno ni lenguaje clínico/médico).
 Separá siempre EVIDENCIA OBSERVABLE (cita textual real del copy entre comillas) de PRINCIPIO COGNITIVO e HIPÓTESIS DE NEGOCIO.
-Calibrá el puntaje real (0-100) y los ejes (0-10) según la fricción detectada.${reglaIdioma}
+Calibrá el puntaje real (0-100) y los ejes (0-10) según la fricción detectada.${reglaIdioma}${reglaExperimento}
 
 CAMPOS REQUERIDOS EN EL JSON:
 - puntaje: entero 0-100.
 - resumen_ejecutivo: 2 frases sobre detención de scroll y mayor oportunidad de conversión.
-- cartesiano: { labels: ["Gancho", "Desarrollo", "CTA"], valores: 3 enteros 0-10 }.
-- radar: { labels: ["Emociones (Ekman)", "Reacción (Zajonc)", "Motivación", "Teoría Mente", "Claridad"], valores: 5 enteros 0-10 }.
+- cartesiano: { labels: 3 etiquetas en el idioma detectado equivalentes a [Gancho, Desarrollo, CTA], valores: 3 enteros 0-10 }.
+- radar: { labels: 5 etiquetas en el idioma detectado equivalentes a [Emociones (Ekman), Reacción (Zajonc), Motivación, Teoría de la Mente, Claridad], valores: 5 enteros 0-10 }.
 - curva_emocional: { inicio, desarrollo, cierre } con enteros entre -5 y +5.
 - diagnostico_general: 3 strings ("Evidencia observable -> Fricción principal", "Evidencia observable -> Reacción afectiva y carga cognitiva", "Hipótesis prioritaria de conversión").
-- diagnostico_cognitivo: 2 strings ("Zajonc / Ekman: ..." y "Teoría de la Mente: ...").
-- test_ab: { opcion_a ("REDISEÑO A (Anclaje Emocional): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve."), opcion_a_cuando_usar, opcion_b ("REDISEÑO B (Fricción Cero): [TÍTULO] ... [CUERPO] ... [CTA] ... Justificación breve."), opcion_b_cuando_usar }.
-- hipotesis_medicion_ga4: 3 strings (CTR saliente, CPA/lead, rebote post-clic), cada uno con criterio de refutación explícito.
+- diagnostico_cognitivo: 2 strings (el 1ro sobre Zajonc/Ekman y el 2do sobre Teoría de la Mente, con el encabezado en el idioma detectado).
+- test_ab: { opcion_a (variante A de anclaje emocional con 1 sola variable cambiada: Título, Cuerpo, CTA y justificación breve, todo en el idioma detectado), opcion_a_cuando_usar, opcion_b (variante B de fricción cero con 1 sola variable cambiada: Título, Cuerpo, CTA y justificación breve, todo en el idioma detectado), opcion_b_cuando_usar }.
+- hipotesis_medicion_ga4: 3 strings (CTR saliente, CPA/lead + calidad downstream, rebote post-clic), cada uno con criterio de refutación explícito.
 
 Anuncio:
 """

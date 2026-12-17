@@ -39,8 +39,10 @@ module.exports = async function handler(req, res) {
         ? descubrirSubpaginasClave(homeData.crudoOriginal, url, homeData.esHtml, 3)
         : [];
 
+      const nombresHome = { es: 'Página Principal', en: 'Homepage', fr: 'Page d’accueil' };
+      const idiomaReq = ['es', 'en', 'fr'].includes(body?.idiomaUI) ? body.idiomaUI : 'es';
       return res.status(200).json({
-        nombre: 'Página Principal',
+        nombre: nombresHome[idiomaReq],
         url,
         texto: textoLimpio,
         subpaginas
@@ -96,7 +98,8 @@ module.exports = async function handler(req, res) {
       modo,
       texto,
       textoManual,
-      bloquesEntrada
+      bloquesEntrada,
+      idiomaUI
     );
 
     if (errorValidacion) {
@@ -160,7 +163,7 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    const resultadoSeguro = normalizarResultado(jsonResponse, paginasEscaneadas, modo);
+    const resultadoSeguro = normalizarResultado(jsonResponse, paginasEscaneadas, modo, idiomaUI);
     return res.status(200).json(resultadoSeguro);
 
   } catch (error) {
@@ -172,7 +175,7 @@ module.exports = async function handler(req, res) {
 // =============================================================================
 // PREPARACIÓN DE CONTEXTO Y NORMALIZACIÓN DE RESPUESTA
 // =============================================================================
-function prepararContexto(modo, texto, textoManual, bloquesEntrada) {
+function prepararContexto(modo, texto, textoManual, bloquesEntrada, idiomaUI = "es") {
   let paginasEscaneadas = [];
 
   if (modo !== "landing") {
@@ -186,7 +189,8 @@ function prepararContexto(modo, texto, textoManual, bloquesEntrada) {
 
   if (textoManual.length >= 50) {
     const limpio = limpiarContenidoCRO(textoManual);
-    paginasEscaneadas.push({ nombre: 'Contenido Pegado (Manual)', url: texto || '#' });
+    const nombresManual = { es: 'Contenido Pegado (Manual)', en: 'Pasted Content (Manual)', fr: 'Contenu collé (Manuel)' };
+    paginasEscaneadas.push({ nombre: nombresManual[idiomaUI] || nombresManual.es, url: texto || '#' });
     return {
       contenidoNormal: `=== PÁGINA PRINCIPAL ===\n${limpio.substring(0, 6500)}`,
       contenidoCompacto: `=== PÁGINA PRINCIPAL ===\n${limpio.substring(0, 3800)}`,
@@ -200,7 +204,8 @@ function prepararContexto(modo, texto, textoManual, bloquesEntrada) {
 
   const home = bloquesEntrada[0];
   const lineasHomeSet = crearIndiceDeLineas(home.texto || "");
-  const homeNombre = home.nombre || 'Página Principal';
+  const nombresHome = { es: 'Página Principal', en: 'Homepage', fr: 'Page d’accueil' };
+  const homeNombre = home.nombre || nombresHome[idiomaUI] || 'Homepage';
 
   paginasEscaneadas.push({ nombre: homeNombre, url: home.url || '#' });
 
@@ -237,15 +242,20 @@ function parsearJsonSeguro(rawText) {
   return JSON.parse(clean.substring(first, last + 1));
 }
 
-function normalizarResultado(raw, paginasEscaneadas, modo) {
+function normalizarResultado(raw, paginasEscaneadas, modo, idiomaUI = "es") {
   const clamp = (n, min, max, fallback) => {
     const v = Number(n);
     return Number.isFinite(v) ? Math.max(min, Math.min(max, Math.round(v))) : fallback;
   };
 
+  const labelsCurvaDef = {
+    es: ['Inicio', 'Desarrollo', 'Cierre'],
+    en: ['Hook', 'Body', 'Close'],
+    fr: ['Début', 'Milieu', 'Fin']
+  };
   const defaultCartLabels = paginasEscaneadas.length > 1
     ? paginasEscaneadas.map(p => p.nombre)
-    : ['Inicio', 'Desarrollo', 'Cierre'];
+    : (labelsCurvaDef[idiomaUI] || labelsCurvaDef.en);
 
   const cartLabels = Array.isArray(raw?.cartesiano?.labels) && raw.cartesiano.labels.length > 0
     ? raw.cartesiano.labels.map(String)
@@ -271,7 +281,7 @@ function normalizarResultado(raw, paginasEscaneadas, modo) {
     analisis_continuidad: String(raw?.analisis_continuidad || ''),
     auditoria_por_seccion: Array.isArray(raw?.auditoria_por_seccion)
       ? raw.auditoria_por_seccion.map((s, idx) => ({
-          nombre: String(s?.nombre || paginasEscaneadas[idx]?.nombre || `Sección ${idx + 1}`),
+          nombre: String(s?.nombre || paginasEscaneadas[idx]?.nombre || `${idiomaUI === 'en' ? 'Section' : idiomaUI === 'fr' ? 'Section' : 'Sección'} ${idx + 1}`),
           url: String(s?.url || paginasEscaneadas[idx]?.url || '#'),
           puntaje: clamp(s?.puntaje, 0, 100, 70),
           rol_en_embudo: String(s?.rol_en_embudo || ''),
@@ -299,7 +309,11 @@ function normalizarResultado(raw, paginasEscaneadas, modo) {
   };
 
   if (modo === "landing") {
-    resultado.paginas_escaneadas = paginasEscaneadas;
+    // Sincroniza los chips superiores con los nombres traducidos por el modelo
+    resultado.paginas_escaneadas = paginasEscaneadas.map((p, idx) => ({
+      url: p.url,
+      nombre: resultado.auditoria_por_seccion[idx]?.nombre || p.nombre
+    }));
   }
 
   return resultado;
@@ -759,7 +773,7 @@ function construirResponseSchema(modo) {
 function construirPrompt(modo, contenido, paginasEscaneadas = [], esMultiseccion = false, objetivo = "", idiomaUI = "es") {
   const mapaIdiomas = { es: "español", en: "inglés", fr: "francés" };
   const idiomaFallback = mapaIdiomas[idiomaUI] || "español";
-  const reglaIdioma = `\nIDIOMA DE SALIDA (DETECCIÓN AUTOMÁTICA ESTRICTA): Detectá automáticamente el idioma principal del contenido analizado. Redactá el 100% de TODOS los valores textuales del JSON en ese idioma detectado (incluyendo encabezados internos como "Redesign A/B", "[Headline]", "[CTA]", "Theory of Mind", los 5 labels del radar y los labels del cartesiano—NUNCA dejes palabras sueltas en español si el contenido está en inglés o francés). Si el contenido es demasiado corto o ambiguo para identificar su idioma, respondé en ${idiomaFallback}.`;
+  const reglaIdioma = `\nIDIOMA DE SALIDA (DETECCIÓN AUTOMÁTICA ESTRICTA): Detectá automáticamente el idioma principal del contenido analizado. Redactá el 100% de TODOS los valores textuales del JSON en ese idioma detectado (incluyendo encabezados internos como "Redesign A/B", "[Headline]", "[CTA]", "Theory of Mind", los 5 labels del radar, los labels del cartesiano y el campo "nombre" de cada ítem en "auditoria_por_seccion"—por ejemplo, traducí "Página Principal" a "Homepage" en inglés o "Page d’accueil" en francés; NUNCA dejes palabras sueltas en español si el contenido está en inglés o francés). Si el contenido es demasiado corto o ambiguo para identificar su idioma, respondé en ${idiomaFallback}.`;
   const reglaExperimento = `\nRIGOR EXPERIMENTAL (AISLAMIENTO Y CALIDAD):\n- VARIABLE ÚNICA: En cada "mejora_inmediata" y en cada variante de "test_ab", aislá UNA sola variable experimental por test (ej. o bien aclarás qué pasa después de enviar el formulario, o bien agregás prueba social, nunca mezcles dos cambios independientes en la misma hipótesis).\n- MÉTRICA DOWNSTREAM EN GA4: En "hipotesis_medicion_ga4", combiná la micro-conversión inmediata (clic, envío de formulario) con una métrica de calidad posterior (ej. tasa de asistencia a llamada / show-up rate, activación real o lead calificado) para no optimizar envíos vacíos.`;
   const bloqueObjetivo = objetivo
     ? `\nCONTEXTO DE AUDIENCIA Y OBJETIVO DE CONVERSIÓN: "${objetivo}". Evaluá toda fricción, relevancia y claridad específicamente frente a este perfil de usuario y esa acción deseada.\n`

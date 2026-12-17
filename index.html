@@ -177,6 +177,7 @@
         }
         .grafico-header h3 { border-bottom: none; margin-bottom: 0; padding-bottom: 0; }
         .grafico-box { position: relative; height: 350px; width: 100%; background: white; }
+        .print-chart-img { display: none; }
 
         .cuando-usar { color: #2d5d66; font-weight: 700; font-size: 0.85rem; margin: 6px 0 8px 0; }
 
@@ -297,8 +298,9 @@
                 page-break-inside: avoid;
             }
             .seccion-item:last-child { margin-bottom: 0; }
-            .grafico-box { height: 220px !important; width: 100% !important; margin: 0 auto; }
-            .grafico-box canvas { max-width: 100% !important; max-height: 220px !important; }
+            .grafico-box { height: auto !important; min-height: 0 !important; width: 100% !important; margin: 0 auto; text-align: center; }
+            .grafico-box canvas { display: none !important; }
+            .print-chart-img { display: block !important; width: 100% !important; max-width: 100% !important; height: auto !important; max-height: 260px !important; object-fit: contain; margin: 0 auto; }
             .footer-text { margin-top: 0.4rem !important; break-before: avoid; page-break-before: avoid; }
         }
 
@@ -511,6 +513,9 @@
     </div>
 
     <script>
+        if (typeof Chart !== 'undefined') {
+            Chart.defaults.devicePixelRatio = 3;
+        }
         const I18N = {
             es: {
                 badge: 'Diagnóstico cognitivo-comercial • v2.0',
@@ -976,7 +981,8 @@
                     const homeRes = await llamarApi({
                         accion: 'leer_home',
                         url: texto,
-                        escaneoProfundo: escaneoProfundo
+                        escaneoProfundo: escaneoProfundo,
+                        idiomaUI: idiomaActual
                     });
 
                     if (!homeRes.ok) {
@@ -1235,9 +1241,44 @@
             dashboard.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
 
+        function prepararGraficosParaImpresion() {
+            const ids = ['graficoCartesiano', 'graficoRadial', 'graficoCurva'];
+            ids.forEach(id => {
+                const canvas = document.getElementById(id);
+                if (!canvas || !canvas.parentElement) return;
+                // Crea un canvas temporal con fondo blanco a 3x para evitar bordes difusos o transparencia
+                const tmp = document.createElement('canvas');
+                tmp.width = canvas.width;
+                tmp.height = canvas.height;
+                const ctx = tmp.getContext('2d');
+                ctx.fillStyle = '#FFFFFF';
+                ctx.fillRect(0, 0, tmp.width, tmp.height);
+                ctx.drawImage(canvas, 0, 0);
+
+                let img = canvas.parentElement.querySelector('.print-chart-img');
+                if (!img) {
+                    img = document.createElement('img');
+                    img.className = 'print-chart-img';
+                    img.alt = id;
+                    canvas.parentElement.appendChild(img);
+                }
+                img.src = tmp.toDataURL('image/png', 1.0);
+            });
+        }
+
+        window.addEventListener('beforeprint', prepararGraficosParaImpresion);
+
         function guardarPDF() {
-            [chartCartesiano, chartRadial, chartCurva].forEach(c => { if (c) c.resize(); });
-            setTimeout(() => window.print(), 150);
+            [chartCartesiano, chartRadial, chartCurva].forEach(c => {
+                if (c) {
+                    c.options.devicePixelRatio = 3;
+                    c.update('none');
+                }
+            });
+            setTimeout(() => {
+                prepararGraficosParaImpresion();
+                window.print();
+            }, 120);
         }
 
         function copiarCasoPortfolio() {
